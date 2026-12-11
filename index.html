@@ -17,6 +17,15 @@
   .lock input { display:block; width:100%; box-sizing:border-box; margin-top:6px;
                  font:inherit; padding:12px 14px; background:#fff;
                  border:1px solid #d9d5ca; border-radius:2px }
+  .lock .pw { position:relative; display:block }
+  .lock .pw input { padding-right:48px }
+  .lock .toggle { position:absolute; right:6px; top:50%; transform:translateY(-50%);
+                   background:none; border:0; padding:8px; cursor:pointer;
+                   color:#6f7780; line-height:0 }
+  .lock .toggle:hover { color:#14171a }
+  .lock .toggle .off { display:none }
+  .lock .toggle.on .on { display:none }
+  .lock .toggle.on .off { display:block }
   .lock button { font:inherit; font-weight:600; padding:13px 24px; border:0; border-radius:2px;
                   background:#14171a; color:#f7f6f2; cursor:pointer }
   .lock .err { background:#f7e8e8; color:#6e2233; padding:11px 14px; border-radius:2px;
@@ -32,14 +41,22 @@
   <div id="err"></div>
   <form id="f">
     <label>Username<input id="u" name="username" autocomplete="username" required autofocus></label>
-    <label>Password<input id="p" name="password" type="password" autocomplete="current-password" required></label>
+    <label>Password
+      <span class="pw">
+        <input id="p" name="password" type="password" autocomplete="current-password" required>
+        <button type="button" class="toggle" id="toggle" aria-label="Show password" aria-pressed="false" tabindex="0">
+          <svg class="on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg class="off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a20 20 0 0 1 5.1-5.9"/><path d="M9.9 4.2A10.9 10.9 0 0 1 12 4c7 0 11 7 11 7a20 20 0 0 1-2.2 3.2"/><path d="M9.9 9.9a3 3 0 1 0 4.2 4.2"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+        </button>
+      </span>
+    </label>
     <button type="submit" id="go">Open the site</button>
   </form>
   <p class="note">The whole site is encrypted. Nothing is readable without the password.</p>
 </main>
 
 <script>
-const SALT = Uint8Array.from(atob("4xOoEm5M+Q0oAhP05iy7pg=="), c => c.charCodeAt(0));
+const SALT = Uint8Array.from(atob("Vyi18ERLAxmJCED1qUg8eQ=="), c => c.charCodeAt(0));
 const ITERS = 310000;
 
 async function deriveKey(user, pass) {
@@ -87,6 +104,17 @@ async function unlock(key) {
     document.body.appendChild(s);
   });
 }
+
+document.getElementById("toggle").addEventListener("click", () => {
+  const input = document.getElementById("p");
+  const btn = document.getElementById("toggle");
+  const showing = input.type === "password";
+  input.type = showing ? "text" : "password";
+  btn.classList.toggle("on", showing);
+  btn.setAttribute("aria-pressed", String(showing));
+  btn.setAttribute("aria-label", showing ? "Hide password" : "Show password");
+  input.focus();
+});
 
 document.getElementById("f").addEventListener("submit", async (ev) => {
   ev.preventDefault();
