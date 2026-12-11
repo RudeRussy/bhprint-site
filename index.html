@@ -1,72 +1,108 @@
-<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow"><title>BH Print — Silk Screen Print Shop, Bournemouth</title><meta name="description" content="Independent silk screen print shop in Bournemouth. Screen printing, embroidery, organic apparel and water-based inks. Fast turnaround, no-obligation advice."><meta property="og:title" content="BH Print — Silk Screen Print Shop, Bournemouth"><meta property="og:description" content="Independent silk screen print shop in Bournemouth. Screen printing, embroidery, organic apparel and water-based inks."><link rel="icon" href="static/hut.svg" type="image/svg+xml"><script>
-(function () {
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BH Print — private preview</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="static/hut.svg" type="image/svg+xml">
+<link rel="stylesheet" href="static/site.css">
+<style>
+  body { margin:0 }
+  .lock { max-width:420px; margin:14vh auto; padding:0 20px;
+          font-family:Assistant,-apple-system,system-ui,sans-serif; color:#14171a }
+  .lock h1 { font-size:26px; margin:0 0 6px; letter-spacing:-.02em }
+  .lock p  { color:#6f7780; font-size:14px; margin:0 0 22px }
+  .lock label { display:block; font-size:13px; font-weight:600; color:#3c4247; margin-bottom:12px }
+  .lock input { display:block; width:100%; box-sizing:border-box; margin-top:6px;
+                 font:inherit; padding:12px 14px; background:#fff;
+                 border:1px solid #d9d5ca; border-radius:2px }
+  .lock button { font:inherit; font-weight:600; padding:13px 24px; border:0; border-radius:2px;
+                  background:#14171a; color:#f7f6f2; cursor:pointer }
+  .lock .err { background:#f7e8e8; color:#6e2233; padding:11px 14px; border-radius:2px;
+                font-size:14px; margin-bottom:14px }
+  .lock .note { margin-top:26px; font-size:12px; color:#8d959d; line-height:1.5 }
+</style>
+</head>
+<body>
+<main class="lock" id="lock">
+  <p style="letter-spacing:.18em;text-transform:uppercase;font-size:12px;color:#6f7780">Private preview</p>
+  <h1>BH Print website</h1>
+  <p>This is a draft prepared for review. Enter the details you were given.</p>
+  <div id="err"></div>
+  <form id="f">
+    <label>Username<input id="u" name="username" autocomplete="username" required autofocus></label>
+    <label>Password<input id="p" name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" id="go">Open the site</button>
+  </form>
+  <p class="note">The whole site is encrypted. Nothing is readable without the password.</p>
+</main>
+
+<script>
+const SALT = Uint8Array.from(atob("4xOoEm5M+Q0oAhP05iy7pg=="), c => c.charCodeAt(0));
+const ITERS = 310000;
+
+async function deriveKey(user, pass) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey("raw", enc.encode(user + ":" + pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: SALT, iterations: ITERS, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+}
+
+async function grab(key, url) {
+  const r = await fetch(url, { cache: "force-cache" });
+  if (!r.ok) throw new Error("missing " + url);
+  const buf = await r.arrayBuffer();
+  const iv = buf.slice(0, 12);
+  const body = buf.slice(12);
+  return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, key, body);
+}
+
+async function unlock(key) {
+  const htmlBuf = await grab(key, "locked/b5232f4c98fd82ec.enc");           // throws if the key is wrong
+  const html = new TextDecoder().decode(htmlBuf);
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  document.title = doc.title;
+  document.body.innerHTML = doc.body.innerHTML;
+
+  // swap every encrypted asset for a decrypted blob url
+  const nodes = [...document.querySelectorAll("[data-enc]")];
+  await Promise.all(nodes.map(async el => {
+    try {
+      const buf = await grab(key, el.dataset.enc);
+      const type = el.dataset.mime || "application/octet-stream";
+      const url = URL.createObjectURL(new Blob([buf], { type }));
+      if (el.tagName === "IMG" || el.tagName === "VIDEO" || el.tagName === "SOURCE") el.src = url;
+      if (el.tagName === "LINK") el.href = url;
+      if (el.tagName === "A") el.href = url;
+    } catch (e) { /* leave it blank rather than break the page */ }
+  }));
+
+  // DOMParser never executes scripts, and we only take body.innerHTML, so
+  // re-create every script (head and body) in order
+  [...doc.querySelectorAll("head script, body script")].forEach(old => {
+    const s = document.createElement("script");
+    if (old.src) s.src = old.src; else s.textContent = old.textContent;
+    document.body.appendChild(s);
+  });
+}
+
+document.getElementById("f").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const err = document.getElementById("err");
+  const go = document.getElementById("go");
+  err.innerHTML = ""; go.disabled = true; go.textContent = "Opening…";
   try {
-    var saved = localStorage.getItem('bh-theme');
-    var osDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    var theme = saved || (osDark ? 'dark' : 'light');
-    document.documentElement.dataset.theme = theme;
+    const key = await deriveKey(
+      document.getElementById("u").value.trim(),
+      document.getElementById("p").value);
+    await unlock(key);
   } catch (e) {
-    document.documentElement.dataset.theme = 'light';
+    err.innerHTML = '<div class="err">Those details did not unlock the site.</div>';
+    go.disabled = false; go.textContent = "Open the site";
   }
-  document.addEventListener('click', function (e) {
-    var btn = e.target.closest && e.target.closest('.theme-toggle');
-    if (!btn) return;
-    var now = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
-    var next = now === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem('bh-theme', next); } catch (err) {}
-    btn.setAttribute('aria-pressed', String(next === 'dark'));
-    btn.setAttribute('aria-label', next === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
-  });
-  // keep the button's state honest if the OS scheme changes with no stored choice
-  try {
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function (ev) {
-      if (localStorage.getItem('bh-theme')) return;
-      document.documentElement.dataset.theme = ev.matches ? 'dark' : 'light';
-    });
-  } catch (err) {}
-})();
-</script><link rel="stylesheet" href="static/site.css"></head><body>
-<div style="background:#14171a;color:#f7f6f2;font:500 13px/1.4 Assistant,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;text-align:center;padding:9px 16px">Design preview — not the live site</div><header class="site-header"><a class="brand" href="index.html"><span class="brand__logo"><img src="static/logo.svg" alt="" height="42"></span><span class="brand__text"><strong>BH Print</strong><em>Silk Screen Print Shop</em></span></a><button class="theme-toggle" type="button" aria-label="Switch to dark mode" aria-pressed="false" title="Switch colour scheme"><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button><nav class="site-nav"><a href="#work">Work</a><a href="#what">What we do</a><a href="#contact">Get a quote</a><a class="nav__cta" href="tel:+447757730740">07757 730740</a></nav></header><main><section class="hero"><div class="hero__copy"><p class="eyebrow">Bournemouth · Independent family business</p><h1>Ink on cloth,<br><span>done properly.</span></h1><p class="lede">A silk screen print shop on the south coast. We put ideas onto t-shirts, timber, towels and masks — water-based inks, organic apparel, and fast turnaround without the fuss.</p><div class="hero__actions"><a class="btn btn--primary" href="#contact">Get a quote</a><a class="btn btn--ghost" href="#work">See the work</a></div></div><figure class="hero__media"><img src="media/368114f4-88c3-4867-a7de-4013fa78cfee.webp" alt="Recent print work from the BH Print studio" loading="eager" decoding="async"></figure></section><div aria-hidden="true" class="marquee"><div class="marquee__track"><img src="media/368114f4-88c3-4867-a7de-4013fa78cfee.webp" alt="" loading="lazy" decoding="async"><img src="media/d40a9698-f60d-4880-86b9-30fd2446224e.webp" alt="" loading="lazy" decoding="async"><img src="media/d0fb50e6-bc5e-45c9-8b0d-b935ac910373.webp" alt="" loading="lazy" decoding="async"><img src="media/9c9c6e3d-3390-4f33-b012-379bf02b713f.webp" alt="" loading="lazy" decoding="async"><img src="media/b92e084b-01b0-4398-afc7-23f6c7bedd99.webp" alt="" loading="lazy" decoding="async"><img src="media/38a11655-8328-4fb8-a1a4-b9f07efd7450.webp" alt="" loading="lazy" decoding="async"><img src="media/a4f5e4a3-31fd-4775-a5c5-d8e966ab3419.webp" alt="" loading="lazy" decoding="async"><img src="media/3051fce8-109a-4801-8ccf-197344789835.webp" alt="" loading="lazy" decoding="async"><!><img src="media/368114f4-88c3-4867-a7de-4013fa78cfee.webp" alt="" loading="lazy" decoding="async"><img src="media/d40a9698-f60d-4880-86b9-30fd2446224e.webp" alt="" loading="lazy" decoding="async"><img src="media/d0fb50e6-bc5e-45c9-8b0d-b935ac910373.webp" alt="" loading="lazy" decoding="async"><img src="media/9c9c6e3d-3390-4f33-b012-379bf02b713f.webp" alt="" loading="lazy" decoding="async"><img src="media/b92e084b-01b0-4398-afc7-23f6c7bedd99.webp" alt="" loading="lazy" decoding="async"><img src="media/38a11655-8328-4fb8-a1a4-b9f07efd7450.webp" alt="" loading="lazy" decoding="async"><img src="media/a4f5e4a3-31fd-4775-a5c5-d8e966ab3419.webp" alt="" loading="lazy" decoding="async"><img src="media/3051fce8-109a-4801-8ccf-197344789835.webp" alt="" loading="lazy" decoding="async"><!></div></div><section id="what" class="strip"><h2 class="sr-only">What we do</h2><ul class="strip__list"><li><strong>Silk screen printing</strong><span>Hand-pulled, water-based, built to last</span></li><li><strong>Embroidery</strong><span>Stitched logos for workwear and merch</span></li><li><strong>Organic apparel</strong><span>Blank garments worth printing on</span></li><li><strong>Water-based inks</strong><span>Soft-hand prints, no plastic feel</span></li><li><strong>Fast turnaround</strong><span>Deadlines treated as deadlines</span></li><li><strong>No-obligation advice</strong><span>Ask before you spend</span></li><!></ul></section><section class="origin"><figure class="origin__media"><img src="static/beach-huts.jpg" srcset="static/beach-huts-800.jpg 800w, static/beach-huts.jpg 1320w" sizes="100vw" width="1320" height="996" alt="Row of painted beach huts along the promenade at Bournemouth" loading="lazy" decoding="async"></figure><div class="origin__caption"><h2>Named for the row on the promenade</h2><p>Three huts, three colours — the same mark on our card. That's where the shop is, and where it's been printing for the people, bands and businesses of Bournemouth ever since.</p></div></section><section id="work" class="work"><div class="section-head"><h2>The work</h2><p>Straight off the press. Every print here left the shop in Bournemouth.</p></div><div id="grid" class="grid"><button data-kind="image" data-src="media/368114f4-88c3-4867-a7de-4013fa78cfee.webp" aria-label="Two-colour print on organic cotton" class="tile tile--square"><img src="media/368114f4-88c3-4867-a7de-4013fa78cfee.webp" loading="lazy" decoding="async" alt="Two-colour print on organic cotton"></button><button data-kind="image" data-src="media/d40a9698-f60d-4880-86b9-30fd2446224e.webp" aria-label="View print" class="tile tile--square"><img src="media/d40a9698-f60d-4880-86b9-30fd2446224e.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/d0fb50e6-bc5e-45c9-8b0d-b935ac910373.webp" aria-label="View print" class="tile tile--square"><img src="media/d0fb50e6-bc5e-45c9-8b0d-b935ac910373.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/9c9c6e3d-3390-4f33-b012-379bf02b713f.webp" aria-label="View print" class="tile tile--square"><img src="media/9c9c6e3d-3390-4f33-b012-379bf02b713f.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/b92e084b-01b0-4398-afc7-23f6c7bedd99.webp" aria-label="View print" class="tile tile--square"><img src="media/b92e084b-01b0-4398-afc7-23f6c7bedd99.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/38a11655-8328-4fb8-a1a4-b9f07efd7450.webp" aria-label="View print" class="tile tile--square"><img src="media/38a11655-8328-4fb8-a1a4-b9f07efd7450.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/a4f5e4a3-31fd-4775-a5c5-d8e966ab3419.webp" aria-label="View print" class="tile tile--square"><img src="media/a4f5e4a3-31fd-4775-a5c5-d8e966ab3419.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/3051fce8-109a-4801-8ccf-197344789835.webp" aria-label="View print" class="tile tile--square"><img src="media/3051fce8-109a-4801-8ccf-197344789835.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/f857a271-34f7-476e-9e0a-0529afc6ecf6.webp" aria-label="View print" class="tile tile--square"><img src="media/f857a271-34f7-476e-9e0a-0529afc6ecf6.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/44c0d961-b531-4f92-a32b-722d5438ac0c.webp" aria-label="View print" class="tile tile--square"><img src="media/44c0d961-b531-4f92-a32b-722d5438ac0c.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/c79584ce-2107-4e87-bee6-e7c2ec31048e.webp" aria-label="View print" class="tile tile--square"><img src="media/c79584ce-2107-4e87-bee6-e7c2ec31048e.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/aeb7af68-9782-47fe-ad38-ff8e748177dd.webp" aria-label="View print" class="tile tile--square"><img src="media/aeb7af68-9782-47fe-ad38-ff8e748177dd.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/10109421-ed6b-4c64-b4b5-df9ee647f863.jpg" aria-label="View print" class="tile tile--tall"><img src="media/10109421-ed6b-4c64-b4b5-df9ee647f863.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/ed95fe05-167f-4922-ae1b-3a680d2f202f.jpg" aria-label="View print" class="tile tile--tall"><img src="media/ed95fe05-167f-4922-ae1b-3a680d2f202f.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/4e711b4e-a261-4d96-bde6-4c85f9c50fa8.jpg" aria-label="View print" class="tile tile--tall"><img src="media/4e711b4e-a261-4d96-bde6-4c85f9c50fa8.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/47a2e9e4-485f-4833-aa0c-043402b9eee8.jpg" aria-label="View print" class="tile tile--tall"><img src="media/47a2e9e4-485f-4833-aa0c-043402b9eee8.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/78da5ec3-4fe6-4c64-ae7b-59d0a04e3adf.jpg" aria-label="View print" class="tile tile--tall"><img src="media/78da5ec3-4fe6-4c64-ae7b-59d0a04e3adf.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/afbe0ddf-fe5d-4048-947d-8d112e33c54f.jpg" aria-label="View print" class="tile tile--tall"><img src="media/afbe0ddf-fe5d-4048-947d-8d112e33c54f.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/6bd8558d-1a26-470c-8850-d089d4cc9612.jpg" aria-label="View print" class="tile tile--tall"><img src="media/6bd8558d-1a26-470c-8850-d089d4cc9612.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/4e023de3-28cf-4d3e-9fca-b350ee9f7e8f.jpg" aria-label="View print" class="tile tile--tall"><img src="media/4e023de3-28cf-4d3e-9fca-b350ee9f7e8f.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/8fbb5954-ee19-4a63-8ebf-7728501a4334.jpg" aria-label="View print" class="tile tile--tall"><img src="media/8fbb5954-ee19-4a63-8ebf-7728501a4334.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/77fa7dff-7d5c-4719-9998-76ce75f39a47.jpg" aria-label="View print" class="tile tile--tall"><img src="media/77fa7dff-7d5c-4719-9998-76ce75f39a47.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/52de5c22-73c2-4843-8afb-d4a1e3ee7a8a.jpg" aria-label="View print" class="tile tile--tall"><img src="media/52de5c22-73c2-4843-8afb-d4a1e3ee7a8a.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/4b4a7d9a-f074-4670-9531-40edac65e5f4.jpg" aria-label="View print" class="tile tile--tall"><img src="media/4b4a7d9a-f074-4670-9531-40edac65e5f4.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/61a7e11f-8998-42ae-b196-45b955b4033b.jpg" aria-label="View print" class="tile tile--tall"><img src="media/61a7e11f-8998-42ae-b196-45b955b4033b.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/12314b19-d5fc-407a-9895-40000089a1e4.jpg" aria-label="View print" class="tile tile--tall"><img src="media/12314b19-d5fc-407a-9895-40000089a1e4.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/78729c5f-9e3e-4170-bff3-e0420738f6e9.jpg" aria-label="View print" class="tile tile--tall"><img src="media/78729c5f-9e3e-4170-bff3-e0420738f6e9.jpg" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/8a98fc5c-905b-42c2-868f-d46d8cd2ed16.webp" aria-label="View print" class="tile tile--square"><img src="media/8a98fc5c-905b-42c2-868f-d46d8cd2ed16.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/b2dee782-faea-4a4f-99c8-bca5b1d03e28.webp" aria-label="View print" class="tile tile--square"><img src="media/b2dee782-faea-4a4f-99c8-bca5b1d03e28.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/f99f9d1a-9bd4-4b5a-b1b6-b1333766c709.webp" aria-label="View print" class="tile tile--square"><img src="media/f99f9d1a-9bd4-4b5a-b1b6-b1333766c709.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/c4afa3af-1e63-4729-8be9-12b09f415d21.webp" aria-label="View print" class="tile tile--square"><img src="media/c4afa3af-1e63-4729-8be9-12b09f415d21.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="video" data-src="media/7ac564e7-fd7f-4bd8-a1e8-3a867b024df3.mp4" aria-label="Play video" class="tile tile--square tile--video"><video src="media/7ac564e7-fd7f-4bd8-a1e8-3a867b024df3.mp4#t=0.1" muted playsinline preload="metadata"></video><span class="tile__play"></span></button><button data-kind="image" data-src="media/0869286f-1105-47b0-aff5-562ac99551b1.webp" aria-label="View print" class="tile tile--tall"><img src="media/0869286f-1105-47b0-aff5-562ac99551b1.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/7f2cd592-6d56-4505-aea2-7abc6ca224b8.webp" aria-label="View print" class="tile tile--square"><img src="media/7f2cd592-6d56-4505-aea2-7abc6ca224b8.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/72213bbe-7f2c-4c4f-a630-5079c7f1b80a.webp" aria-label="View print" class="tile tile--square"><img src="media/72213bbe-7f2c-4c4f-a630-5079c7f1b80a.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/140b8ac6-8be6-4b0d-87c5-39329c5cac70.webp" aria-label="View print" class="tile tile--square"><img src="media/140b8ac6-8be6-4b0d-87c5-39329c5cac70.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/1949df1c-7267-4195-ab81-b8372127939a.webp" aria-label="View print" class="tile tile--square"><img src="media/1949df1c-7267-4195-ab81-b8372127939a.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><button data-kind="image" data-src="media/40b0df93-fdad-4581-b8b9-6f5aa768d940.webp" aria-label="View print" class="tile tile--square"><img src="media/40b0df93-fdad-4581-b8b9-6f5aa768d940.webp" loading="lazy" decoding="async" alt="Screen printed work by BH Print"></button><!></div></section><section id="contact" class="contact"><div class="contact__copy"><h2>Tell us what you need printed</h2><p>Quantity, garments, colours, deadline — anything you have. You'll get an honest answer and a price, with no obligation.</p><ul class="contact__list"><li><span>Call</span><a href="tel:+447757730740">07757 730740</a></li><li><span>Studio</span><a href="tel:+441202767280">01202 767280</a></li><li><span>Email</span><a href="mailto:dan@bhprint.co.uk">dan@bhprint.co.uk</a></li><li><span>Instagram</span><a href="https://www.instagram.com/_bh_print/" target="_blank" rel="me noopener">@_bh_print</a></li></ul><p class="hours">Monday to Friday, 9am – 5pm</p></div><form method="post" action="mailto:dan@bhprint.co.uk" enctype="text/plain" class="contact__form"><!><!><label>Your name<input type="text" name="name" required maxlength="120" autocomplete="name"></label><label>Email<input type="email" name="email" required maxlength="200" autocomplete="email"></label><label>Phone <span class="opt">(optional)</span><input type="tel" name="phone" maxlength="40" autocomplete="tel"></label><label>What do you need printed?<textarea name="message" rows="5" required maxlength="4000" placeholder="60 organic tees, two-colour front print, needed by the 12th…"></textarea></label><input type="text" name="company" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn btn--primary" type="submit">Send enquiry</button></form></section><section id="feedback" class="feedback"><div class="feedback__intro"><h2>Anything you'd change?</h2><p>This is a draft for review. Tell us what's wrong, missing or not to your taste — a sentence is plenty. Nothing here goes public.</p></div><form method="post" action="mailto:russjcollins@gmail.com" enctype="text/plain" class="feedback__form"><!><label>Where on the page?<select name="area"><option value="">Not specific</option><option value="Hero / top">Hero / top of the page</option><option value="Gallery">The gallery</option><option value="Photography">The photographs</option><option value="Text / wording">The wording</option><option value="Colours / fonts">Colours or fonts</option><option value="Contact / enquiry">Contact or enquiry form</option><option value="Something missing">Something's missing</option></select></label><label>What would you change?<textarea name="message" rows="4" required maxlength="4000" placeholder="e.g. the gallery is too big on my phone, or I'd like the prices mentioned"></textarea></label><div class="feedback__row"><label>Your name <span class="opt">(optional)</span><input type="text" name="name" maxlength="120" autocomplete="name"></label><label>Email <span class="opt">(optional, if you want a reply)</span><input type="email" name="email" maxlength="200" autocomplete="email"></label></div><input type="text" name="company" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn btn--primary" type="submit">Send note</button></form></section></main><footer class="site-footer"><p>BH Print · Silk screen printing · Bournemouth, Dorset</p></footer><div id="lightbox" hidden class="lightbox"><button class="lightbox__close" aria-label="Close">×</button><button class="lightbox__nav lightbox__nav--prev" aria-label="Previous">‹</button><figure class="lightbox__stage" id="lbStage"></figure><button class="lightbox__nav lightbox__nav--next" aria-label="Next">›</button></div><script>
-(function () {
-  var tiles = Array.prototype.slice.call(document.querySelectorAll('#grid .tile'));
-  var lb = document.getElementById('lightbox');
-  var stage = document.getElementById('lbStage');
-  var i = 0;
-  function show(n) {
-    if (!tiles.length) return;
-    i = (n + tiles.length) % tiles.length;
-    var t = tiles[i];
-    stage.innerHTML = '';
-    if (t.dataset.kind === 'video') {
-      var v = document.createElement('video');
-      v.src = t.dataset.src; v.controls = true; v.autoplay = true; v.playsInline = true; v.loop = true;
-      stage.appendChild(v);
-    } else {
-      var img = document.createElement('img');
-      img.src = t.dataset.src;
-      img.alt = t.querySelector('img') ? t.querySelector('img').alt : '';
-      stage.appendChild(img);
-    }
-    lb.hidden = false;
-    document.body.classList.add('locked');
-  }
-  function hide() {
-    lb.hidden = true; stage.innerHTML = '';
-    document.body.classList.remove('locked');
-  }
-  tiles.forEach(function (t, n) { t.addEventListener('click', function () { show(n); }); });
-  lb.querySelector('.lightbox__close').addEventListener('click', hide);
-  lb.querySelector('.lightbox__nav--prev').addEventListener('click', function () { show(i - 1); });
-  lb.querySelector('.lightbox__nav--next').addEventListener('click', function () { show(i + 1); });
-  lb.addEventListener('click', function (e) { if (e.target === lb) hide(); });
-  document.addEventListener('keydown', function (e) {
-    if (lb.hidden) return;
-    if (e.key === 'Escape') hide();
-    if (e.key === 'ArrowLeft') show(i - 1);
-    if (e.key === 'ArrowRight') show(i + 1);
-  });
-})();
-</script><style>.review-fab{position:fixed;right:18px;bottom:18px;z-index:60;display:inline-flex;align-items:center;gap:9px;font:600 14px/1 Assistant,system-ui,sans-serif;letter-spacing:.01em;background:#14171a;color:#f7f6f2;text-decoration:none;padding:14px 20px;border-radius:999px;box-shadow:0 10px 28px rgba(0,0,0,.28)}.review-fab:hover{background:#33566f}.review-fab:before{content:"";width:9px;height:9px;border-radius:50%;background:#e6e64a}@media print{.review-fab{display:none}}</style><a class="review-fab" href="mailto:russjcollins@gmail.com?subject=BH%20Print%20website%20-%20review%20note&body=Where%20on%20the%20page%3F%0A%0AWhat%20would%20you%20change%3F%0A%0A">Leave review notes</a>
-</body></html>
+});
+</script>
+</body>
+</html>
