@@ -12,7 +12,7 @@
   .lock { max-width:420px; margin:14vh auto; padding:0 20px;
           font-family:Assistant,-apple-system,system-ui,sans-serif; color:#14171a }
   .lock h1 { font-size:26px; margin:0 0 6px; letter-spacing:-.02em }
-  .lock p  { color:#6f7780; font-size:14px; margin:0 0 22px }
+  .lock p  { color:#5c646c; font-size:14px; margin:0 0 22px }
   .lock label { display:block; font-size:13px; font-weight:600; color:#3c4247; margin-bottom:12px }
   .lock input { display:block; width:100%; box-sizing:border-box; margin-top:6px;
                  font:inherit; padding:12px 14px; background:#fff;
@@ -21,7 +21,7 @@
   .lock .pw input { padding-right:48px }
   .lock .toggle { position:absolute; right:6px; top:50%; transform:translateY(-50%);
                    background:none; border:0; padding:8px; cursor:pointer;
-                   color:#6f7780; line-height:0 }
+                   color:#5c646c; line-height:0 }
   .lock .toggle:hover { color:#14171a }
   .lock .toggle .off { display:none }
   .lock .toggle.on .on { display:none }
@@ -30,12 +30,12 @@
                   background:#14171a; color:#f7f6f2; cursor:pointer }
   .lock .err { background:#f7e8e8; color:#6e2233; padding:11px 14px; border-radius:2px;
                 font-size:14px; margin-bottom:14px }
-  .lock .note { margin-top:26px; font-size:12px; color:#8d959d; line-height:1.5 }
+  .lock .note { margin-top:26px; font-size:12px; color:#5c646c; line-height:1.5 }
 </style>
 </head>
 <body>
 <main class="lock" id="lock">
-  <p style="letter-spacing:.18em;text-transform:uppercase;font-size:12px;color:#6f7780">Private preview</p>
+  <p style="letter-spacing:.18em;text-transform:uppercase;font-size:12px;color:#5c646c">Private preview</p>
   <h1>BH Print website</h1>
   <p>This is a draft prepared for review. Enter the details you were given.</p>
   <div id="err"></div>
@@ -56,9 +56,9 @@
 </main>
 
 <script>
-const SALT = Uint8Array.from(atob("RjwOH4812PHbQYqMPCO0EQ=="), c => c.charCodeAt(0));
+const SALT = Uint8Array.from(atob("zug1jICzmzKAjj9aZ5gKBA=="), c => c.charCodeAt(0));
 const ITERS = 310000;
-const VER = "463c0e1f8f35d8f1db418a8c3c23b411";
+const VER = "cee8358c80b39b32808e3f5a67980a04";
 
 async function deriveKey(user, pass) {
   const enc = new TextEncoder();
@@ -68,7 +68,7 @@ async function deriveKey(user, pass) {
     base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
 }
 
-const CONTENT = "locked/1f9e34687fa9598e.enc";
+const CONTENT = "locked/b137c6d4b47088df.enc";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 

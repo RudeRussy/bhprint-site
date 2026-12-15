@@ -7,23 +7,26 @@ reviewed on a phone or desktop without running anything.
 an **Axum** server rendering the page from **Leptos** components server-side, backed by a
 photo store, an admin panel for uploading and captioning images, and an enquiry inbox.
 That application cannot run on GitHub Pages, so this repository holds a rendered copy of
-the public page.
+the public page, password-locked.
 
 ## What is in here
 
 | Path | What it is |
 |---|---|
-| `index.html` | The rendered public page, produced by the Leptos components |
-| `static/` | Stylesheet, logo (SVG), self-hosted Assistant webfont, promenade photograph |
-| `media/` | The 38 pieces of work taken from the studio's Instagram |
+| `index.html` | The password screen. It holds the code that decrypts the page in the browser |
+| `locked/` | The rendered page and every image, encrypted with AES-256-GCM |
+| `static/` | Stylesheet, logo (SVG), icon and the self-hosted Assistant webfont |
 | `robots.txt` | Deliberately disallows indexing — this is a private review link |
+
+The password is the one given to you. Without it the files in `locked/` are unreadable.
 
 ## How the real build is put together
 
 - **Front end** — Leptos components (`Header`, `Hero`, `Marquee`, `Strip`, `Origin`,
-  `Gallery`, `Tile`, `Contact`, `Footer`), rendered to HTML by the server on each request.
-- **Server** — Axum. Also serves `/media`, `/static`, the admin panel and the enquiry
-  endpoint.
+  `Gallery`, `Tile`, `Contact`, `Feedback`, `Footer`), rendered to HTML by the server on
+  each request.
+- **Server** — Axum. Also serves `/media`, `/static`, `/thumb` (480px gallery thumbnails),
+  the admin panel and the enquiry endpoint.
 - **Storage** — SQLite plus files on disk. Argon2 password hashing, CSRF on every write.
 - **Admin** — upload, delete, caption per item, reorder, enquiries inbox, change password.
 
