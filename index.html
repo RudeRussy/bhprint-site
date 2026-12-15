@@ -56,9 +56,9 @@
 </main>
 
 <script>
-const SALT = Uint8Array.from(atob("Z6Of1n6rJ164dnNQY4nleg=="), c => c.charCodeAt(0));
+const SALT = Uint8Array.from(atob("fZN5yOk9Ttu9u0ZJaN3jUw=="), c => c.charCodeAt(0));
 const ITERS = 310000;
-const VER = "67a39fd67eab275eb87673506389e57a";
+const VER = "7d9379c8e93d4edbbdbb464968dde353";
 
 async function deriveKey(user, pass) {
   const enc = new TextEncoder();
@@ -68,55 +68,199 @@ async function deriveKey(user, pass) {
     base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
 }
 
-async function grab(key, url) {
-  // cache:default, not force-cache — and the URL carries a build token, so a
-  // re-lock can never leave a visitor decrypting yesterday's ciphertext.
+const CONTENT = "locked/e351c0e7de620c75.enc";
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// Every request has a deadline and a retry. Without one, a single stalled
+// connection left "Opening..." on screen forever with no error and no way out.
+async function fetchBytes(url, tries, timeout) {
   const sep = url.indexOf("?") === -1 ? "?" : "&";
-  const r = await fetch(url + sep + "v=" + VER, { cache: "default" });
-  if (!r.ok) throw new Error("missing " + url);
-  const buf = await r.arrayBuffer();
-  const iv = buf.slice(0, 12);
-  const body = buf.slice(12);
-  return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, key, body);
+  const full = url + sep + "v=" + VER;
+  let last;
+  for (let i = 0; i < tries; i++) {
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), timeout);
+    try {
+      const r = await fetch(full, { cache: "default", signal: ac.signal });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return new Uint8Array(await r.arrayBuffer());
+    } catch (e) {
+      last = e;
+    } finally {
+      clearTimeout(t);
+    }
+    if (i < tries - 1) await sleep(350 * (i + 1));
+  }
+  const err = new Error("network: " + url);
+  err.kind = "net";
+  err.cause = last;
+  throw err;
+}
+
+async function grab(key, url, tries, timeout) {
+  const bytes = await fetchBytes(url, tries || 3, timeout || 25000);
+  try {
+    return await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12) }, key, bytes.subarray(12));
+  } catch (e) {
+    const err = new Error("decrypt: " + url);
+    err.kind = "key";
+    throw err;
+  }
 }
 
 async function unlock(key) {
-  const htmlBuf = await grab(key, "locked/50416d841ea67f9e.enc");           // throws if the key is wrong
-  const html = new TextDecoder().decode(htmlBuf);
+  const html = new TextDecoder().decode(await grab(key, CONTENT, 2, 20000));
   const doc = new DOMParser().parseFromString(html, "text/html");
   document.title = doc.title;
   document.body.innerHTML = doc.body.innerHTML;
 
-  // decrypt lazily: the site now carries tens of megabytes of video, so only
-  // fetch what is about to be seen rather than everything at once
   const nodes = [...document.querySelectorAll("[data-enc]")];
+  const blobs = new Map();
+  const total = new Set(nodes.map(n => n.dataset.enc)).size;
+  let done = 0, failed = 0, idle = null;
+
+  const hud = document.createElement("div");
+  hud.style.cssText = "position:fixed;left:16px;bottom:16px;z-index:9999;background:#14171a;"
+    + "color:#f7f6f2;font:500 13px/1.2 Assistant,-apple-system,system-ui,sans-serif;"
+    + "padding:10px 14px;border-radius:2px;opacity:.94;transition:opacity .4s ease;"
+    + "max-width:70vw;cursor:default";
+  hud.textContent = "Loading images... 0/" + total;
+  document.body.appendChild(hud);
+
+  function settle() {
+    clearTimeout(idle);
+    if (failed > 0) {
+      hud.style.opacity = ".94";
+      hud.style.pointerEvents = "auto";
+      hud.style.cursor = "pointer";
+      hud.style.background = "#6e2233";
+      hud.textContent = done + " loaded, " + failed + " failed - tap to retry";
+      return;
+    }
+    idle = setTimeout(() => {
+      hud.style.opacity = "0";
+      hud.style.pointerEvents = "none";
+    }, 1600);
+  }
+
+  function say() {
+    hud.style.opacity = ".94";
+    hud.style.pointerEvents = "auto";
+    hud.style.cursor = "default";
+    hud.style.background = "#14171a";
+    hud.textContent = "Loading images... " + done + "/" + total;
+  }
+
+  function blobFor(url, mime) {
+    if (!blobs.has(url)) {
+      blobs.set(url, grab(key, url, 3, 30000).then(buf => {
+        done++;
+        say();
+        return URL.createObjectURL(new Blob([buf], { type: mime }));
+      }).catch(e => {
+        blobs.delete(url);   // so a retry refetches instead of replaying the rejection
+        failed++;
+        settle();
+        throw e;
+      }));
+    }
+    return blobs.get(url);
+  }
 
   async function decryptInto(el) {
-    if (el.dataset.done) return;
-    el.dataset.done = "1";
+    if (el.dataset.state === "done" || el.dataset.state === "busy") return;
+    el.dataset.state = "busy";
     try {
-      const buf = await grab(key, el.dataset.enc);
-      const type = el.dataset.mime || "application/octet-stream";
-      const url = URL.createObjectURL(new Blob([buf], { type }));
+      const url = await blobFor(el.dataset.enc, el.dataset.mime || "application/octet-stream");
       if (el.tagName === "IMG" || el.tagName === "VIDEO" || el.tagName === "SOURCE") el.src = url;
-      if (el.tagName === "LINK") el.href = url;
-      if (el.tagName === "A") el.href = url;
-    } catch (e) { /* leave it blank rather than break the page */ }
+      else if (el.tagName === "LINK") el.href = url;
+      else if (el.tagName === "A") el.href = url;
+      el.dataset.state = "done";
+      settle();
+    } catch (e) {
+      el.dataset.state = "failed";
+    }
+  }
+
+  // A 4-wide pool, not an unbounded burst of ~57 requests: that burst is what
+  // stalls mobile Safari and makes the page look hung.
+  const queue = [];
+  let active = 0;
+  const MAX = 4;
+  function pump() {
+    while (active < MAX && queue.length) {
+      const el = queue.shift();
+      active++;
+      decryptInto(el).then(() => {
+        active--;
+        pump();
+      });
+    }
+  }
+  function want(el) {
+    if (el.dataset.state === "done" || el.dataset.state === "busy") return;
+    queue.push(el);
+    pump();
+  }
+
+  // An <img> with no src has zero height and can never "intersect", so the
+  // observer alone silently skips tiles. Sweep everything near the viewport.
+  function sweepNow() {
+    const vh = innerHeight;
+    for (const el of nodes) {
+      if (el.dataset.state === "done" || el.dataset.state === "busy") continue;
+      const r = el.getBoundingClientRect();
+      if (r.top < vh + 900 && r.bottom > -900) want(el);
+    }
+  }
+
+  // requestAnimationFrame is paused while a tab is hidden, and a paused frame
+  // means the observer never fires either — so the first pass runs directly,
+  // not through a frame, or the page can sit blank with nothing loading.
+  let sweeping = false;
+  function sweep() {
+    if (sweeping) return;
+    sweeping = true;
+    requestAnimationFrame(() => {
+      sweeping = false;
+      sweepNow();
+    });
   }
 
   if ("IntersectionObserver" in window) {
     const io = new IntersectionObserver(entries => {
       entries.forEach(e => {
-        if (e.isIntersecting) { io.unobserve(e.target); decryptInto(e.target); }
+        if (e.isIntersecting) {
+          io.unobserve(e.target);
+          want(e.target);
+        }
       });
-    }, { rootMargin: "700px 0px" });
+    }, { rootMargin: "900px 0px" });
     nodes.forEach(el => io.observe(el));
-  } else {
-    await Promise.all(nodes.map(decryptInto));
   }
+  addEventListener("scroll", sweep, { passive: true });
+  addEventListener("resize", sweep, { passive: true });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sweepNow(); });
+  const timer = setInterval(() => {
+    if (nodes.every(el => el.dataset.state === "done" || el.dataset.state === "failed")) clearInterval(timer);
+    sweepNow();
+  }, 900);
+  sweepNow();
 
-  // DOMParser never executes scripts, and we only take body.innerHTML, so
-  // re-create every script (head and body) in order
+  hud.addEventListener("click", () => {
+    if (!failed) return;
+    const retry = nodes.filter(el => el.dataset.state === "failed");
+    failed = 0;
+    say();
+    retry.forEach(el => {
+      el.dataset.state = "";
+      want(el);
+    });
+  });
+
+  // DOMParser never executes scripts, and only body.innerHTML was taken, so
+  // the site's own scripts have to be re-created in order
   [...doc.querySelectorAll("head script, body script")].forEach(old => {
     const s = document.createElement("script");
     if (old.src) s.src = old.src; else s.textContent = old.textContent;
@@ -139,15 +283,25 @@ document.getElementById("f").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const err = document.getElementById("err");
   const go = document.getElementById("go");
-  err.innerHTML = ""; go.disabled = true; go.textContent = "Opening…";
+  err.innerHTML = "";
+  go.disabled = true;
+  go.textContent = "Checking details...";
+  const slow = setTimeout(() => { go.textContent = "Still opening... slow connection"; }, 9000);
   try {
     const key = await deriveKey(
       document.getElementById("u").value.trim().toLowerCase(),
       document.getElementById("p").value.trim());
+    go.textContent = "Opening...";
     await unlock(key);
   } catch (e) {
-    err.innerHTML = '<div class="err">Those details did not unlock the site.</div>';
-    go.disabled = false; go.textContent = "Open the site";
+    const msg = (e && e.kind === "net")
+      ? "Could not reach the server. Check your connection and try again."
+      : "Those details did not unlock the site.";
+    const box = document.getElementById("err");
+    if (box) box.innerHTML = '<div class="err">' + esc(msg) + '</div>';
+    if (go) { go.disabled = false; go.textContent = "Open the site"; }
+  } finally {
+    clearTimeout(slow);
   }
 });
 </script>
