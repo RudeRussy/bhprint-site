@@ -56,9 +56,9 @@
 </main>
 
 <script>
-const SALT = Uint8Array.from(atob("fZN5yOk9Ttu9u0ZJaN3jUw=="), c => c.charCodeAt(0));
+const SALT = Uint8Array.from(atob("f6ayQxO90CRQbn+4VClYog=="), c => c.charCodeAt(0));
 const ITERS = 310000;
-const VER = "7d9379c8e93d4edbbdbb464968dde353";
+const VER = "7fa6b24313bdd024506e7fb8542958a2";
 
 async function deriveKey(user, pass) {
   const enc = new TextEncoder();
@@ -68,7 +68,7 @@ async function deriveKey(user, pass) {
     base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
 }
 
-const CONTENT = "locked/e351c0e7de620c75.enc";
+const CONTENT = "locked/c6d0a32360728738.enc";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -154,7 +154,7 @@ async function unlock(key) {
 
   function blobFor(url, mime) {
     if (!blobs.has(url)) {
-      blobs.set(url, grab(key, url, 3, 30000).then(buf => {
+      blobs.set(url, grab(key, url, 2, 12000).then(buf => {
         done++;
         say();
         return URL.createObjectURL(new Blob([buf], { type: mime }));
@@ -171,6 +171,7 @@ async function unlock(key) {
   async function decryptInto(el) {
     if (el.dataset.state === "done" || el.dataset.state === "busy") return;
     el.dataset.state = "busy";
+    el.dataset.stamp = String(Date.now());
     try {
       const url = await blobFor(el.dataset.enc, el.dataset.mime || "application/octet-stream");
       if (el.tagName === "IMG" || el.tagName === "VIDEO" || el.tagName === "SOURCE") el.src = url;
@@ -211,7 +212,9 @@ async function unlock(key) {
     for (const el of nodes) {
       if (el.dataset.state === "done" || el.dataset.state === "busy") continue;
       const r = el.getBoundingClientRect();
-      if (r.top < vh + 900 && r.bottom > -900) want(el);
+      // no lower bound: anything at or above the viewport is fetched too, so a
+      // fast flick to the bottom cannot leave blank tiles behind you
+      if (r.top < vh + 900) want(el);
     }
   }
 
@@ -248,6 +251,29 @@ async function unlock(key) {
   }, 900);
   sweepNow();
 
+  // A request can stall without ever rejecting — measured: three assets held
+  // pool slots indefinitely on a CDN that served those same files in 0.3s.
+  // Anything stuck that long is abandoned, retried once, then offered as
+  // tap-to-retry, so one bad request can never freeze the whole page.
+  setInterval(() => {
+    const now = Date.now();
+    for (const el of nodes) {
+      if (el.dataset.state !== "busy") continue;
+      if (now - (+el.dataset.stamp || 0) < 30000) continue;
+      const tries = (+el.dataset.tries || 0) + 1;
+      el.dataset.tries = String(tries);
+      blobs.delete(el.dataset.enc);
+      if (tries > 1) {
+        el.dataset.state = "failed";
+        failed++;
+        settle();
+      } else {
+        el.dataset.state = "";
+        want(el);
+      }
+    }
+  }, 5000);
+
   hud.addEventListener("click", () => {
     if (!failed) return;
     const retry = nodes.filter(el => el.dataset.state === "failed");
@@ -255,6 +281,7 @@ async function unlock(key) {
     say();
     retry.forEach(el => {
       el.dataset.state = "";
+      el.dataset.tries = "0";
       want(el);
     });
   });
