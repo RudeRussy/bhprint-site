@@ -40,10 +40,10 @@
   <p>This is a draft prepared for review. Enter the details you were given.</p>
   <div id="err"></div>
   <form id="f">
-    <label>Username<input id="u" name="username" autocomplete="username" required autofocus></label>
+    <label>Username<input id="u" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="text" required autofocus></label>
     <label>Password
       <span class="pw">
-        <input id="p" name="password" type="password" autocomplete="current-password" required>
+        <input id="p" name="password" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         <button type="button" class="toggle" id="toggle" aria-label="Show password" aria-pressed="false" tabindex="0">
           <svg class="on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
           <svg class="off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a20 20 0 0 1 5.1-5.9"/><path d="M9.9 4.2A10.9 10.9 0 0 1 12 4c7 0 11 7 11 7a20 20 0 0 1-2.2 3.2"/><path d="M9.9 9.9a3 3 0 1 0 4.2 4.2"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -56,8 +56,9 @@
 </main>
 
 <script>
-const SALT = Uint8Array.from(atob("Vyi18ERLAxmJCED1qUg8eQ=="), c => c.charCodeAt(0));
+const SALT = Uint8Array.from(atob("Z6Of1n6rJ164dnNQY4nleg=="), c => c.charCodeAt(0));
 const ITERS = 310000;
+const VER = "67a39fd67eab275eb87673506389e57a";
 
 async function deriveKey(user, pass) {
   const enc = new TextEncoder();
@@ -68,7 +69,10 @@ async function deriveKey(user, pass) {
 }
 
 async function grab(key, url) {
-  const r = await fetch(url, { cache: "force-cache" });
+  // cache:default, not force-cache — and the URL carries a build token, so a
+  // re-lock can never leave a visitor decrypting yesterday's ciphertext.
+  const sep = url.indexOf("?") === -1 ? "?" : "&";
+  const r = await fetch(url + sep + "v=" + VER, { cache: "default" });
   if (!r.ok) throw new Error("missing " + url);
   const buf = await r.arrayBuffer();
   const iv = buf.slice(0, 12);
@@ -77,15 +81,19 @@ async function grab(key, url) {
 }
 
 async function unlock(key) {
-  const htmlBuf = await grab(key, "locked/b5232f4c98fd82ec.enc");           // throws if the key is wrong
+  const htmlBuf = await grab(key, "locked/50416d841ea67f9e.enc");           // throws if the key is wrong
   const html = new TextDecoder().decode(htmlBuf);
   const doc = new DOMParser().parseFromString(html, "text/html");
   document.title = doc.title;
   document.body.innerHTML = doc.body.innerHTML;
 
-  // swap every encrypted asset for a decrypted blob url
+  // decrypt lazily: the site now carries tens of megabytes of video, so only
+  // fetch what is about to be seen rather than everything at once
   const nodes = [...document.querySelectorAll("[data-enc]")];
-  await Promise.all(nodes.map(async el => {
+
+  async function decryptInto(el) {
+    if (el.dataset.done) return;
+    el.dataset.done = "1";
     try {
       const buf = await grab(key, el.dataset.enc);
       const type = el.dataset.mime || "application/octet-stream";
@@ -94,7 +102,18 @@ async function unlock(key) {
       if (el.tagName === "LINK") el.href = url;
       if (el.tagName === "A") el.href = url;
     } catch (e) { /* leave it blank rather than break the page */ }
-  }));
+  }
+
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(e => {
+        if (e.isIntersecting) { io.unobserve(e.target); decryptInto(e.target); }
+      });
+    }, { rootMargin: "700px 0px" });
+    nodes.forEach(el => io.observe(el));
+  } else {
+    await Promise.all(nodes.map(decryptInto));
+  }
 
   // DOMParser never executes scripts, and we only take body.innerHTML, so
   // re-create every script (head and body) in order
@@ -123,8 +142,8 @@ document.getElementById("f").addEventListener("submit", async (ev) => {
   err.innerHTML = ""; go.disabled = true; go.textContent = "Opening…";
   try {
     const key = await deriveKey(
-      document.getElementById("u").value.trim(),
-      document.getElementById("p").value);
+      document.getElementById("u").value.trim().toLowerCase(),
+      document.getElementById("p").value.trim());
     await unlock(key);
   } catch (e) {
     err.innerHTML = '<div class="err">Those details did not unlock the site.</div>';

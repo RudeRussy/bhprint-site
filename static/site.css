@@ -652,3 +652,25 @@ h1, h2, h3 {
   .feedback { grid-template-columns: 1fr; }
   .feedback__row { grid-template-columns: 1fr; }
 }
+
+/* ------------------------------------------------------------- sub-brand */
+
+.subbrand {
+  padding: clamp(48px, 7vw, 96px) var(--pad) clamp(56px, 8vw, 110px);
+  max-width: var(--wrap);
+  margin: 0 auto;
+  border-top: 1px solid var(--line);
+}
+.subbrand__head { max-width: 52ch; margin-bottom: clamp(20px, 3vw, 34px); }
+.subbrand__eyebrow {
+  margin: 0 0 10px;
+  font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted);
+}
+.subbrand h2 {
+  font-size: clamp(28px, 4vw, 46px);
+  letter-spacing: -.03em;
+}
+.subbrand__lede { margin: 12px 0 0; color: var(--ink-soft); }
+.subbrand__grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+
+:root[data-theme="dark"] .subbrand { border-top-color: var(--line); }
