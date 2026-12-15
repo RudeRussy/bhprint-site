@@ -56,9 +56,9 @@
 </main>
 
 <script>
-const SALT = Uint8Array.from(atob("f6ayQxO90CRQbn+4VClYog=="), c => c.charCodeAt(0));
+const SALT = Uint8Array.from(atob("RjwOH4812PHbQYqMPCO0EQ=="), c => c.charCodeAt(0));
 const ITERS = 310000;
-const VER = "7fa6b24313bdd024506e7fb8542958a2";
+const VER = "463c0e1f8f35d8f1db418a8c3c23b411";
 
 async function deriveKey(user, pass) {
   const enc = new TextEncoder();
@@ -68,7 +68,7 @@ async function deriveKey(user, pass) {
     base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
 }
 
-const CONTENT = "locked/c6d0a32360728738.enc";
+const CONTENT = "locked/1f9e34687fa9598e.enc";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -118,7 +118,7 @@ async function unlock(key) {
   const nodes = [...document.querySelectorAll("[data-enc]")];
   const blobs = new Map();
   const total = new Set(nodes.map(n => n.dataset.enc)).size;
-  let done = 0, failed = 0, idle = null;
+  let done = 0, idle = null;
 
   const hud = document.createElement("div");
   hud.style.cssText = "position:fixed;left:16px;bottom:16px;z-index:9999;background:#14171a;"
@@ -128,16 +128,30 @@ async function unlock(key) {
   hud.textContent = "Loading images... 0/" + total;
   document.body.appendChild(hud);
 
+  // Counted from the DOM, never from running totals: a request that stalls, is
+  // abandoned and later succeeds must stop counting as a failure.
+  function counts() {
+    let d = 0, f = 0, busy = 0;
+    for (const el of nodes) {
+      if (el.dataset.state === "done") d++;
+      else if (el.dataset.state === "failed") f++;
+      else if (el.dataset.state === "busy") busy++;
+    }
+    return { d: d, f: f, busy: busy };
+  }
+
   function settle() {
     clearTimeout(idle);
-    if (failed > 0) {
+    const c = counts();
+    if (c.f > 0) {
       hud.style.opacity = ".94";
       hud.style.pointerEvents = "auto";
       hud.style.cursor = "pointer";
       hud.style.background = "#6e2233";
-      hud.textContent = done + " loaded, " + failed + " failed - tap to retry";
+      hud.textContent = c.d + " loaded, " + c.f + " failed - tap to retry";
       return;
     }
+    if (c.busy > 0) return;
     idle = setTimeout(() => {
       hud.style.opacity = "0";
       hud.style.pointerEvents = "none";
@@ -160,7 +174,6 @@ async function unlock(key) {
         return URL.createObjectURL(new Blob([buf], { type: mime }));
       }).catch(e => {
         blobs.delete(url);   // so a retry refetches instead of replaying the rejection
-        failed++;
         settle();
         throw e;
       }));
@@ -265,7 +278,6 @@ async function unlock(key) {
       blobs.delete(el.dataset.enc);
       if (tries > 1) {
         el.dataset.state = "failed";
-        failed++;
         settle();
       } else {
         el.dataset.state = "";
@@ -275,15 +287,16 @@ async function unlock(key) {
   }, 5000);
 
   hud.addEventListener("click", () => {
-    if (!failed) return;
     const retry = nodes.filter(el => el.dataset.state === "failed");
-    failed = 0;
+    if (!retry.length) return;
+    hud.style.cursor = "default";
     say();
     retry.forEach(el => {
       el.dataset.state = "";
       el.dataset.tries = "0";
       want(el);
     });
+    settle();
   });
 
   // DOMParser never executes scripts, and only body.innerHTML was taken, so
